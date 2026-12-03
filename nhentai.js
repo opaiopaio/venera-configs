@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
   // unique id of the source
   key = "nhentai";
 
-  version = "1.3.0";
+  version = "1.3.1";
   // CDN cache bust
 
   minAppVersion = "1.0.0";
@@ -345,37 +345,41 @@ class Nhentai extends ComicSource {
        * @param page {number | null} - page number, null for `singlePageWithMultiPart` type
        * @returns {{}}
        */
-      load: async (page) => {
-        let url = this.baseUrl;
-        if (page && page !== 1) {
-          url = `${url}?page=${page}`;
+      load: async (index) => {
+        // 站点已改为客户端渲染，HTML 里不再有 gallery 结构，改用官方 v2 API
+        let i = index == null ? 0 : index;
+        if (i < 0) {
+          i = 0;
         }
-        let res = await Network.get(url, this._webHeaders());
-        if (res.status !== 200) {
-          throw "Invalid Status Code: " + res.status;
-        }
-        let doc = new HtmlDocument(res.body);
+        let apiPage = i + 1;
         let data = [];
-        if (url === this.baseUrl) {
-          data.push({
-            title: "Popular",
-            comics: doc
-              .querySelectorAll(
-                "div.container.index-container.index-popular > div.gallery",
-              )
-              .map((e) => this.parseComic(e)),
-          });
+
+        if (i === 0) {
+          let popularRes = await Network.get(
+            `${this.apiBaseUrl}/search?query=*&sort=popular&page=1`,
+            this._headers(),
+          );
+          if (popularRes.status === 200) {
+            let popular = this.parseComicListFromApi(
+              JSON.parse(popularRes.body),
+            );
+            data.push({ title: "Popular", comics: popular.comics });
+          }
         }
-        let latest = doc
-          .querySelectorAll("div.container.index-container > div.gallery")
-          .map((e) => this.parseComic(e));
-        if (url === this.baseUrl) {
-          latest = latest.slice(data[0].comics.length);
+
+        let latestRes = await Network.get(
+          `${this.apiBaseUrl}/galleries?page=${apiPage}`,
+          this._headers(),
+        );
+        if (latestRes.status !== 200) {
+          throw "Invalid Status Code: " + latestRes.status;
         }
-        data.push(latest);
+        let latest = this.parseComicListFromApi(JSON.parse(latestRes.body));
+        data.push(latest.comics);
+
         return {
           data: data,
-          maxPage: 20000,
+          maxPage: latest.maxPage,
         };
       },
     },
@@ -450,10 +454,36 @@ class Nhentai extends ComicSource {
         }
       }
       category = category.replaceAll(" ", "-");
-      let sort = (options[0] || "popular").replaceAll("@", "-");
       category = category.replaceAll(".", "-");
-      let url = `${this.baseUrl}/${param}/${encodeURIComponent(category)}${sort}?page=${page}`;
+      let sortRaw = (options[0] || "").replaceAll("@", "-");
+      let tagType = param || "tag";
+      let sort = sortRaw.replace(/^\//, "") || "date";
+
+      // 先用 v2 API：按 type/slug 查 tag 拿 id，再走 tagged 列表
+      let tagRes = await Network.get(
+        `${this.apiBaseUrl}/tags/${encodeURIComponent(tagType)}/${encodeURIComponent(category.toLowerCase())}`,
+        this._headers(),
+      );
+      if (tagRes.status === 200) {
+        let tag = JSON.parse(tagRes.body);
+        if (tag && tag.id != null) {
+          let listRes = await Network.get(
+            `${this.apiBaseUrl}/galleries/tagged?tag_id=${tag.id}&sort=${encodeURIComponent(sort)}&page=${page}`,
+            this._headers(),
+          );
+          if (listRes.status !== 200) {
+            throw "Invalid Status Code: " + listRes.status;
+          }
+          return this.parseComicListFromApi(JSON.parse(listRes.body));
+        }
+      }
+
+      // 兜底：旧版 HTML（站点已转客户端渲染，正常不会走到这里）
+      let url = `${this.baseUrl}/${tagType}/${encodeURIComponent(category)}${sortRaw}?page=${page}`;
       let res = await Network.get(url, this._webHeaders());
+      if (res.status !== 200) {
+        throw "Invalid Status Code: " + res.status;
+      }
       return this.parseComicList(res.body, "category");
     },
     // provide options for category comic loading
