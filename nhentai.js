@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
   // unique id of the source
   key = "nhentai";
 
-  version = "1.3.2";
+  version = "1.3.3";
   // CDN cache bust
 
   minAppVersion = "1.0.0";
@@ -347,14 +347,16 @@ class Nhentai extends ComicSource {
        */
       load: async (index) => {
         // 站点已改为客户端渲染，HTML 里不再有 gallery 结构，改用官方 v2 API
-        let i = index == null ? 0 : index;
-        if (i < 0) {
-          i = 0;
+        // 客户端首个请求传的是 1（内部用 page+1），这里兼容 0/1 两种基准
+        let i = index == null ? 1 : index;
+        if (i < 1) {
+          i = 1;
         }
-        let apiPage = i + 1;
+        let isFirst = i <= 1;
+        let apiPage = isFirst ? 1 : i;
         let data = [];
 
-        if (i === 0) {
+        if (isFirst) {
           let popularRes = await Network.get(
             `${this.apiBaseUrl}/search?query=*&sort=popular&page=1`,
             this._headers(),
