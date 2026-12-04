@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
   // unique id of the source
   key = "nhentai";
 
-  version = "1.3.1";
+  version = "1.3.2";
   // CDN cache bust
 
   minAppVersion = "1.0.0";
@@ -363,7 +363,7 @@ class Nhentai extends ComicSource {
             let popular = this.parseComicListFromApi(
               JSON.parse(popularRes.body),
             );
-            data.push({ title: "Popular", comics: popular.comics });
+            data.push({ title: "Popular", comics: popular.comics.slice(0, 5) });
           }
         }
 
